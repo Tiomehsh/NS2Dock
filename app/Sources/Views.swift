@@ -510,7 +510,7 @@ struct SettingsSheet: View {
                         .font(.system(size: 12.5))
                         .foregroundStyle(theme.muted)
                         .frame(width: 68, alignment: .leading)
-                    KettuTextField(placeholder: "192.168.1.100", text: $state.switchIP, monospaced: true)
+                    KettuTextField(placeholder: "输入主机 IP", text: $state.switchIP, monospaced: true)
                 }
 
                 HStack(spacing: 10) {
@@ -1699,20 +1699,23 @@ struct StoreGridCard: View {
 
     @ViewBuilder
     private var cardTrailingAction: some View {
-        if pkg.isSystem || !pkg.canInstall {
-            Button("下载") {
-                if let url = URL(string: pkg.url) { NSWorkspace.shared.open(url) }
+        let action = pkg.cardAction
+        switch action {
+        case .download, .manualUpdate:
+            Button(action == .manualUpdate ? "手动更新" : "下载") {
+                if let url = URL(string: pkg.url), !pkg.url.isEmpty { NSWorkspace.shared.open(url) }
             }
-            .buttonStyle(KettuButtonStyle(variant: .secondary, compact: true))
+            .buttonStyle(KettuButtonStyle(variant: action == .manualUpdate ? .warning : .secondary, compact: true))
+            .disabled(pkg.url.isEmpty)
             .fixedSize()
-        } else if pkg.installed && pkg.state == "update_available" {
+        case .update:
             Button("更新") {
                 state.previewStorePackage(pkg)
             }
             .buttonStyle(KettuButtonStyle(variant: .warning, compact: true))
             .disabled(state.storeBusyPkg != nil)
             .fixedSize()
-        } else if pkg.installed {
+        case .installed:
             HStack(spacing: 4) {
                 if pkg.isPlugin == true && pkg.pluginRunning == true {
                     Circle().fill(theme.ok).frame(width: 6, height: 6)
@@ -1735,7 +1738,7 @@ struct StoreGridCard: View {
             }
             .padding(.horizontal, 4)
             .fixedSize()
-        } else {
+        case .install:
             Button("安装") {
                 state.previewStorePackage(pkg)
             }

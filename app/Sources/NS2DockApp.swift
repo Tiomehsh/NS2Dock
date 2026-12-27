@@ -2,11 +2,11 @@ import AppKit
 import SwiftUI
 
 @main
-struct NS2RomToolApp: App {
+struct NS2DockApp: App {
     @StateObject private var state = AppState()
 
     var body: some Scene {
-        WindowGroup("NS2 助手") {
+        WindowGroup("NS2Dock") {
             ContentView()
                 .environmentObject(state)
                 .frame(minWidth: 960, minHeight: 640)

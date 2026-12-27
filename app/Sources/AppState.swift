@@ -399,7 +399,7 @@ final class AppState: ObservableObject {
                     sortQueue()
                     normalizeProgress = 1.0
                     normalizeStatusText = ""
-                    showToast("签名已修复，可直接安装")
+                    showToast(item.verifiedRestoration(in: outs) ? "签名已修复，可直接安装" : "规范化完成")
                 }
             } catch {
                 normalizeStatusText = ""

@@ -237,6 +237,17 @@ struct RomInspectItem: Codable, Identifiable, Hashable {
     var needsRename: Bool {
         filename != recommendedName && !recommendedName.isEmpty
     }
+
+    func verifiedRestoration(in outputs: [SplitOutputItem]) -> Bool {
+        guard rsaStatus == "restorable",
+              outputs.contains(where: { $0.inspect.rsaStatus == "valid" }) else { return false }
+        return outputs.allSatisfy { output in
+            guard output.inspect.status != "error", output.allBitExact != false else { return false }
+            // A bundled DLC may contain no Program NCA to verify.
+            return output.inspect.rsaStatus == "none"
+                || (output.inspect.rsaStatus == "valid" && output.restoredSigValid == true)
+        }
+    }
 }
 
 struct InspectResponse: Codable {
@@ -264,6 +275,14 @@ struct SplitOutputItem: Codable, Identifiable {
     let type: String
     let size: Int64
     let inspect: RomInspectItem
+    let restoredSigValid: Bool?
+    let allBitExact: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case path, name, type, size, inspect
+        case restoredSigValid = "restored_sig_valid"
+        case allBitExact = "all_bit_exact"
+    }
 
     var id: String { path }
 }
@@ -352,6 +371,17 @@ struct StorePackage: Codable, Identifiable, Hashable {
     let pluginRunning: Bool?
 
     var id: String { name }
+
+    enum CardAction {
+        case download, manualUpdate, install, update, installed
+    }
+
+    var cardAction: CardAction {
+        let manual = isSystem || !canInstall
+        guard installed else { return manual ? .download : .install }
+        guard state == "update_available" else { return .installed }
+        return manual ? .manualUpdate : .update
+    }
 
     enum CodingKeys: String, CodingKey {
         case name, title, author, description, version, category, asset, target, size, published, url, icon, changelog, depends, installed, state
@@ -517,6 +547,29 @@ struct BackupListResponse: Codable {
 }
 
 struct StreamEvent: Codable {
+    // store-preview sends file descriptions, store-install sends written paths.
+    private enum StoreFiles: Codable {
+        case preview([StorePreviewFile])
+        case written([String])
+
+        init(from decoder: Decoder) throws {
+            let value = try decoder.singleValueContainer()
+            if let paths = try? value.decode([String].self) {
+                self = .written(paths)
+            } else {
+                self = .preview(try value.decode([StorePreviewFile].self))
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var value = encoder.singleValueContainer()
+            switch self {
+            case .preview(let items): try value.encode(items)
+            case .written(let paths): try value.encode(paths)
+            }
+        }
+    }
+
     let event: String?
     let ok: Bool?
     let error: String?
@@ -538,7 +591,18 @@ struct StreamEvent: Codable {
     let version: String?
     let outputs: [SplitOutputItem]?
     let title: String?
-    let files: [StorePreviewFile]?
+    private let storeFiles: StoreFiles?
+    var files: [StorePreviewFile]? {
+        if case .preview(let items) = storeFiles { return items }
+        if case .written(let paths) = storeFiles, paths.isEmpty, written == nil { return [] }
+        return nil
+    }
+    var writtenPaths: [String]? {
+        if case .written(let paths) = storeFiles, written != nil { return paths }
+        return nil
+    }
+    let rollbackId: String?
+    let protectedSkipped: Int?
     let addCount: Int?
     let replaceCount: Int?
     let protectCount: Int?
@@ -546,7 +610,10 @@ struct StreamEvent: Codable {
     let written: Int?
 
     enum CodingKeys: String, CodingKey {
-        case event, ok, error, file, name, step, target, index, total, size, pct, elapsed, uploaded, downloaded, version, outputs, title, files, written
+        case event, ok, error, file, name, step, target, index, total, size, pct, elapsed, uploaded, downloaded, version, outputs, title, written
+        case storeFiles = "files"
+        case rollbackId = "rollback_id"
+        case protectedSkipped = "protected_skipped"
         case localPath = "local_path"
         case totalFiles = "total_files"
         case speedMibs = "speed_mibs"

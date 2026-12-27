@@ -1,14 +1,14 @@
 import Foundation
 
 enum EngineError: LocalizedError {
-    case scriptNotFound
+    case coreNotFound
     case processFailed(String)
     case decodeFailed(String)
 
     var errorDescription: String? {
         switch self {
-        case .scriptNotFound:
-            return "未找到核心脚本 ns2_rom_tool.py。"
+        case .coreNotFound:
+            return "未找到可执行的核心引擎 ns2dock-core。"
         case .processFailed(let msg):
             return msg
         case .decodeFailed(let msg):
@@ -17,25 +17,34 @@ enum EngineError: LocalizedError {
     }
 }
 
+// Drain diagnostics concurrently so a full stderr pipe cannot stall stdout.
+// Only the reader writes message, and finish() waits for it before reading.
+private final class Diagnostics: @unchecked Sendable {
+    private let group = DispatchGroup()
+    private var message = ""
+
+    init(_ handle: FileHandle) {
+        DispatchQueue.global(qos: .utility).async(group: group) { [self] in
+            var tail = Data()
+            while true {
+                let bytes = handle.availableData
+                if bytes.isEmpty { break }
+                tail.append(bytes)
+                if tail.count > 65536 { tail.removeFirst(tail.count - 65536) }
+            }
+            message = String(decoding: tail, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
+    func finish() -> String {
+        group.wait()
+        return message
+    }
+}
+
 final class EngineRunner: @unchecked Sendable {
     private let lock = NSLock()
     private var activeProcess: Process?
-
-    static func resolveScriptURL() -> URL? {
-        if let res = Bundle.main.url(forResource: "ns2_rom_tool", withExtension: "py") {
-            return res
-        }
-        return nil
-    }
-
-    static func resolvePythonPath() -> String {
-        for cand in ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"] {
-            if FileManager.default.isExecutableFile(atPath: cand) {
-                return cand
-            }
-        }
-        return "/usr/bin/python3"
-    }
 
     func cancelActive() {
         lock.lock()
@@ -46,13 +55,62 @@ final class EngineRunner: @unchecked Sendable {
         }
     }
 
-    private func baseArgs(scriptPath: String, switchIP: String, ftpPort: Int, keysPath: String) -> [String] {
-        var list = ["-u", scriptPath, "--ip", switchIP, "--port", String(ftpPort)]
-        let trimmed = keysPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            list.append(contentsOf: ["--keys", trimmed])
+    private func execute<T>(
+        args: [String], switchIP: String, ftpPort: Int, keysPath: String,
+        stream: Bool, read: @escaping (FileHandle) throws -> T
+    ) async throws -> T {
+        guard let core = Bundle.main.url(forResource: "ns2dock-core", withExtension: nil),
+              FileManager.default.isExecutableFile(atPath: core.path) else {
+            throw EngineError.coreNotFound
         }
-        return list
+        var options = ["--ip", switchIP, "--port", String(ftpPort)]
+        let trimmed = keysPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { options += ["--keys", trimmed] }
+        let fullArgs = options + args
+
+        return try await withCheckedThrowingContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let proc = Process()
+                proc.executableURL = core
+                proc.arguments = fullArgs
+                let output = Pipe()
+                let errors = Pipe()
+                proc.standardOutput = output
+                proc.standardError = errors
+
+                do {
+                    try proc.run()
+                } catch {
+                    cont.resume(throwing: EngineError.processFailed(error.localizedDescription))
+                    return
+                }
+                if stream {
+                    self.lock.lock()
+                    self.activeProcess = proc
+                    self.lock.unlock()
+                }
+                let diagnostics = Diagnostics(errors.fileHandleForReading)
+                // Both readers consume stdout to EOF, including on malformed input.
+                let result = Result { try read(output.fileHandleForReading) }
+                proc.waitUntilExit()
+                let stderr = diagnostics.finish()
+                if stream {
+                    self.lock.lock()
+                    if self.activeProcess === proc { self.activeProcess = nil }
+                    self.lock.unlock()
+                }
+                if case .failure(EngineError.processFailed(let msg)) = result {
+                    cont.resume(throwing: EngineError.processFailed(msg))
+                } else if proc.terminationReason == .uncaughtSignal {
+                    cont.resume(throwing: EngineError.processFailed("任务已取消"))
+                } else if proc.terminationStatus != 0 {
+                    let msg = stderr.isEmpty ? "执行失败（退出码 \(proc.terminationStatus)）" : stderr
+                    cont.resume(throwing: EngineError.processFailed(msg))
+                } else {
+                    cont.resume(with: result)
+                }
+            }
+        }
     }
 
     func runJSON<T: Decodable>(
@@ -62,63 +120,19 @@ final class EngineRunner: @unchecked Sendable {
         ftpPort: Int,
         keysPath: String = ""
     ) async throws -> T {
-        guard let scriptURL = Self.resolveScriptURL() else {
-            throw EngineError.scriptNotFound
-        }
-        let fullArgs = baseArgs(scriptPath: scriptURL.path, switchIP: switchIP, ftpPort: ftpPort, keysPath: keysPath) + args
-        return try await withCheckedThrowingContinuation { cont in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: Self.resolvePythonPath())
-                proc.arguments = fullArgs
-                var env = ProcessInfo.processInfo.environment
-                env["PYTHONUTF8"] = "1"
-                env["LC_ALL"] = "en_US.UTF-8"
-                proc.environment = env
-
-                let outPipe = Pipe()
-                let errPipe = Pipe()
-                proc.standardOutput = outPipe
-                proc.standardError = errPipe
-
-                do {
-                    try proc.run()
-                } catch {
-                    cont.resume(throwing: EngineError.processFailed(error.localizedDescription))
-                    return
-                }
-
-                let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-                proc.waitUntilExit()
-
-                let outStr = String(data: outData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let errStr = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let lastLine = outStr.split(separator: "\n").last.map(String.init) ?? outStr
-
-                if let data = lastLine.data(using: .utf8),
-                   let evt = try? JSONDecoder().decode(StreamEvent.self, from: data),
-                   evt.ok == false, let msg = evt.error, !msg.isEmpty {
-                    cont.resume(throwing: EngineError.processFailed(msg))
-                    return
-                }
-
-                if proc.terminationStatus != 0 {
-                    let msg = !errStr.isEmpty ? errStr : (!lastLine.isEmpty ? lastLine : "返回错误码 \(proc.terminationStatus)")
-                    cont.resume(throwing: EngineError.processFailed(msg))
-                    return
-                }
-
-                guard let data = lastLine.data(using: .utf8) else {
-                    cont.resume(throwing: EngineError.decodeFailed("空输出"))
-                    return
-                }
-                do {
-                    let decoded = try JSONDecoder().decode(T.self, from: data)
-                    cont.resume(returning: decoded)
-                } catch {
-                    cont.resume(throwing: EngineError.decodeFailed(error.localizedDescription))
-                }
+        try await execute(args: args, switchIP: switchIP, ftpPort: ftpPort, keysPath: keysPath, stream: false) { handle in
+            let output = handle.readDataToEndOfFile()
+            guard let data = output.split(separator: 0x0A).last else {
+                throw EngineError.decodeFailed("空输出")
+            }
+            let decoder = JSONDecoder()
+            if let evt = try? decoder.decode(StreamEvent.self, from: data), evt.ok == false {
+                throw EngineError.processFailed(evt.error ?? "执行失败")
+            }
+            do {
+                return try decoder.decode(type, from: data)
+            } catch {
+                throw EngineError.decodeFailed(error.localizedDescription)
             }
         }
     }
@@ -130,89 +144,40 @@ final class EngineRunner: @unchecked Sendable {
         keysPath: String = "",
         onEvent: @escaping @Sendable (StreamEvent) -> Void
     ) async throws -> StreamEvent? {
-        guard let scriptURL = Self.resolveScriptURL() else {
-            throw EngineError.scriptNotFound
-        }
-        let fullArgs = baseArgs(scriptPath: scriptURL.path, switchIP: switchIP, ftpPort: ftpPort, keysPath: keysPath) + args
-        return try await withCheckedThrowingContinuation { cont in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: Self.resolvePythonPath())
-                proc.arguments = fullArgs
-                var env = ProcessInfo.processInfo.environment
-                env["PYTHONUTF8"] = "1"
-                env["LC_ALL"] = "en_US.UTF-8"
-                proc.environment = env
+        try await execute(args: args, switchIP: switchIP, ftpPort: ftpPort, keysPath: keysPath, stream: true) { handle in
+            let decoder = JSONDecoder()
+            var buffer = Data()
+            var last: StreamEvent?
+            var failure: EngineError?
 
-                let outPipe = Pipe()
-                let errPipe = Pipe()
-                proc.standardOutput = outPipe
-                proc.standardError = errPipe
-
-                self.lock.lock()
-                self.activeProcess = proc
-                self.lock.unlock()
-
-                defer {
-                    self.lock.lock()
-                    if self.activeProcess === proc {
-                        self.activeProcess = nil
-                    }
-                    self.lock.unlock()
-                }
-
+            func receive(_ line: Data) {
+                guard !line.isEmpty else { return }
                 do {
-                    try proc.run()
+                    let event = try decoder.decode(StreamEvent.self, from: line)
+                    if event.ok == false || event.event == "error" {
+                        failure = .processFailed(event.error ?? "执行失败")
+                    }
+                    last = event
+                    onEvent(event)
                 } catch {
-                    cont.resume(throwing: EngineError.processFailed(error.localizedDescription))
-                    return
+                    if failure == nil { failure = .decodeFailed(error.localizedDescription) }
                 }
-
-                var buffer = Data()
-                var lastEvent: StreamEvent?
-                var lastErrorMsg: String?
-
-                let handle = outPipe.fileHandleForReading
-                while true {
-                    let chunk = handle.availableData
-                    if chunk.isEmpty { break }
-                    buffer.append(chunk)
-                    while let nlIdx = buffer.firstIndex(of: 0x0A) {
-                        let lineData = buffer.subdata(in: buffer.startIndex..<nlIdx)
-                        buffer.removeSubrange(buffer.startIndex...nlIdx)
-                        guard !lineData.isEmpty else { continue }
-                        if let evt = try? JSONDecoder().decode(StreamEvent.self, from: lineData) {
-                            lastEvent = evt
-                            if evt.ok == false, let msg = evt.error {
-                                lastErrorMsg = msg
-                            }
-                            onEvent(evt)
-                        }
-                    }
-                }
-                if !buffer.isEmpty, let evt = try? JSONDecoder().decode(StreamEvent.self, from: buffer) {
-                    lastEvent = evt
-                    if evt.ok == false, let msg = evt.error {
-                        lastErrorMsg = msg
-                    }
-                    onEvent(evt)
-                }
-
-                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-                proc.waitUntilExit()
-
-                if let msg = lastErrorMsg {
-                    cont.resume(throwing: EngineError.processFailed(msg))
-                    return
-                }
-                if proc.terminationStatus != 0 {
-                    let errStr = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    let msg = !errStr.isEmpty ? errStr : (proc.terminationReason == .uncaughtSignal ? "任务已取消" : "执行失败（退出码 \(proc.terminationStatus)）")
-                    cont.resume(throwing: EngineError.processFailed(msg))
-                    return
-                }
-                cont.resume(returning: lastEvent)
             }
+
+            while true {
+                let chunk = handle.availableData
+                if chunk.isEmpty { break }
+                buffer.append(chunk)
+                while let end = buffer.firstIndex(of: 0x0A) {
+                    receive(buffer[..<end])
+                    buffer.removeSubrange(...end)
+                }
+            }
+            receive(buffer)
+            if let failure { throw failure }
+            // split returns a done event without an ok field.
+            guard last?.event == "done" else { throw EngineError.decodeFailed("缺少完成事件") }
+            return last
         }
     }
 }

@@ -1,13 +1,10 @@
 # Build outputs & app bundle
 NS2RomTool.app/
+NS2Dock.app/
+.ns2dock-build.*/
 app/.build/
 app/.swiftpm/
 *.dSYM/
-
-# Python caches
-__pycache__/
-*.py[cod]
-.pytest_cache/
 
 # macOS & editor files
 .DS_Store
