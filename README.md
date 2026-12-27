@@ -25,14 +25,37 @@
 
 ## 下载与安装
 
-前往 [最新 Release](https://github.com/Tiomehsh/NS2Dock/releases/latest) 直接下载预编译应用包（无需配置任何运行环境）：
+前往 [最新 Release](https://github.com/Tiomehsh/NS2Dock/releases/latest) 直接下载预编译应用包（打开即用，无需命令行与任何运行环境）：
 
 | 文件 | 说明 |
 |---|---|
-| [NS2Dock-v1.0.0-macos-arm64.zip](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/NS2Dock-v1.0.0-macos-arm64.zip) | Apple Silicon Mac 完整应用包，解压后拖入 `/Applications` |
+| [NS2Dock-v1.0.0-macos-arm64.zip](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/NS2Dock-v1.0.0-macos-arm64.zip) | Apple Silicon Mac 完整应用包，双击解压后拖入「应用程序」即可 |
 | [SHA256SUMS.txt](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/SHA256SUMS.txt) | 发布包 SHA-256 校验文件 |
 
-> 应用采用本地 ad hoc 签名（未经过 Apple 公证）。首次打开如遇系统拦截，请在访达中右键点击 **NS2Dock.app → 打开**，或在终端执行 `xattr -dr com.apple.quarantine /Applications/NS2Dock.app`。
+### 首次打开提示处理
+
+由于应用未经过 Apple 付费公证，首次双击可能会被 macOS 拦截：
+
+1. 在访达中打开「应用程序」，**右键点击 `NS2Dock.app` → 打开**；
+2. 若系统提示无法验证开发者，请打开 **系统设置 → 隐私与安全性**，在底部找到 NS2Dock 并点击 **仍要打开**。
+
+<details>
+<summary>备选：通过终端一行命令解除隔离标记</summary>
+
+```bash
+xattr -dr com.apple.quarantine /Applications/NS2Dock.app
+```
+
+</details>
+
+## 快速上手（图形界面）
+
+1. **连接主机**：打开 `NS2Dock`，在设置中填入 Switch 2 的局域网 IP（配合主机端 FTPD 插件使用，默认端口 `5000`），或直接用 USB 数据线连接主机。
+2. **传游戏 / 装自制软件**：
+   - 把游戏包拖进 **安装游戏** 页即可自动识别名称、排序并一键通过 USB 或 FTP 推送；
+   - 在 **软件商店** 页可直接浏览、一键安装/更新自制软件（更新前自动留存回滚快照）；
+   - 在 **文件管理** 页可直接拖拽上传/下载 SD 卡文件，或在线编辑文本配置。
+3. **密钥（可选）**：仅在本地解析或拆包加密游戏包时需要。在应用设置里点选你的 `prod.keys` 即可（无需手动拷贝到隐藏目录）。
 
 ## 功能一览
 

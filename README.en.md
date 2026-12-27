@@ -25,14 +25,37 @@
 
 ## Download
 
-Grab the prebuilt bundle from the [latest release](https://github.com/Tiomehsh/NS2Dock/releases/latest) (no external runtime dependencies required):
+Grab the prebuilt app bundle from the [latest release](https://github.com/Tiomehsh/NS2Dock/releases/latest) (no terminal or external runtime required):
 
 | File | Description |
 |---|---|
-| [NS2Dock-v1.0.0-macos-arm64.zip](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/NS2Dock-v1.0.0-macos-arm64.zip) | Prebuilt Apple Silicon app bundle — unzip and drag `NS2Dock.app` to `/Applications` |
+| [NS2Dock-v1.0.0-macos-arm64.zip](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/NS2Dock-v1.0.0-macos-arm64.zip) | Prebuilt Apple Silicon app — double-click to unzip and drag `NS2Dock.app` into **Applications** |
 | [SHA256SUMS.txt](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/SHA256SUMS.txt) | SHA-256 checksums |
 
-> The bundle is ad hoc signed (not notarized). On first launch, right-click **NS2Dock.app → Open** if Gatekeeper prompts, or run `xattr -dr com.apple.quarantine /Applications/NS2Dock.app`.
+### First-Launch Gatekeeper Prompt
+
+Because the bundle is ad hoc signed (not notarized by Apple):
+
+1. Open **Applications** in Finder, **right-click `NS2Dock.app` → Open**.
+2. If macOS still blocks launch, open **System Settings → Privacy & Security**, scroll to the bottom, and click **Open Anyway**.
+
+<details>
+<summary>Alternative: clear quarantine via Terminal</summary>
+
+```bash
+xattr -dr com.apple.quarantine /Applications/NS2Dock.app
+```
+
+</details>
+
+## Quick Start (GUI)
+
+1. **Connect your console**: Open `NS2Dock`, enter your Switch 2's LAN IP in Settings (for FTP transfer, default port `5000`), or connect over USB.
+2. **Transfer & manage**:
+   - Drag game packages into **Install** to inspect, sort, and push over USB or FTP.
+   - Use **Store** to install or update homebrew with automatic pre-update rollback snapshots.
+   - Use **File Manager** to drag-and-drop SD card files or edit configs inline.
+3. **Keys (optional)**: Only needed for local encrypted package inspection or unpacking — pick your `prod.keys` directly inside Settings.
 
 ## Features
 
