@@ -23,7 +23,6 @@ case "${1:-}" in
 esac
 
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
-export MACOSX_DEPLOYMENT_TARGET=14.0
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 TARGET=aarch64-apple-darwin
 mkdir -p "${APP_BUNDLE:h}"
