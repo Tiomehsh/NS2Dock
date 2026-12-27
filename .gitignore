@@ -1,0 +1,21 @@
+# Build outputs & app bundle
+NS2RomTool.app/
+app/.build/
+app/.swiftpm/
+*.dSYM/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# macOS & editor files
+.DS_Store
+*.swp
+*~
+
+# Sensitive keys & local backups (never commit)
+*.keys
+prod.keys
+title.keys
+backups/

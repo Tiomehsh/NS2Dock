@@ -1,0 +1,2 @@
+pycryptodome>=3.19
+pyusb>=1.2
