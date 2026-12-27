@@ -1,3 +1,4 @@
+mod album;
 mod backup;
 mod cli;
 mod config;
@@ -81,6 +82,14 @@ fn run(cli: Cli) -> Result<Value> {
             force,
             paths,
         } => push::run(&cli, storage, *force, paths),
+        AlbumList => album::list(),
+        AlbumThumbs { cache_dir, ids } => album::thumbs(cache_dir, ids),
+        AlbumFetch { id, local_dest } => album::fetch(id, local_dest),
+        AlbumExport {
+            out_dir,
+            organize,
+            ids,
+        } => album::export(out_dir, organize, ids),
     }
 }
 
@@ -93,15 +102,17 @@ fn probe() -> Value {
         .filter(|d| d.vendor_id() == 0x057e)
         .map(|d| {
             let id = d.product_id();
-            let mode = if id == 0x201d {
-                "MTP (SeedSwap / Sphaira)".to_owned()
-            } else {
-                format!("Nintendo USB (0x{id:04x})")
+            let mode = match id {
+                0x2061 => "Switch 2 相册".to_owned(),
+                0x201d => "MTP (SeedSwap / Sphaira)".to_owned(),
+                _ => format!("Nintendo USB (0x{id:04x})"),
             };
             json!({"vid":"057e","pid":format!("{id:04x}"),"mode":mode})
         })
         .collect();
-    json!({"ok":true,"usb_devices":devices,"usb_mtp_ready":devices.iter().any(|d|d["pid"]=="201d")})
+    let mtp_ready = devices.iter().any(|d| d["pid"] == "201d");
+    let album_ready = devices.iter().any(|d| d["pid"] == "2061");
+    json!({"ok":true,"usb_devices":devices,"usb_mtp_ready":mtp_ready,"usb_album_ready":album_ready})
 }
 fn main() -> ExitCode {
     match run(Cli::parse()).and_then(|v| emit(&v)) {

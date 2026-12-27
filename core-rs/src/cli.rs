@@ -122,6 +122,25 @@ pub enum Command {
     BackupDelete {
         backup_id: String,
     },
+    AlbumList,
+    AlbumThumbs {
+        #[arg(long)]
+        cache_dir: PathBuf,
+        #[arg(required = true)]
+        ids: Vec<String>,
+    },
+    AlbumFetch {
+        id: String,
+        local_dest: PathBuf,
+    },
+    AlbumExport {
+        #[arg(long)]
+        out_dir: PathBuf,
+        #[arg(long, value_parser = ["flat", "game", "date"], default_value = "game")]
+        organize: String,
+        #[arg(required = true)]
+        ids: Vec<String>,
+    },
 }
 
 #[cfg(test)]
@@ -160,6 +179,10 @@ mod tests {
             "backup-config",
             "backup-restore id",
             "backup-delete id",
+            "album-list",
+            "album-thumbs --cache-dir cache id1 id2",
+            "album-fetch id1 out.jpg",
+            "album-export --out-dir out --organize game id1",
         ];
         assert_eq!(cases.len(), Cli::command().get_subcommands().count());
         for case in cases {

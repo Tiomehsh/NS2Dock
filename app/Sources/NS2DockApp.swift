@@ -25,10 +25,12 @@ struct NS2DockApp: App {
                     .keyboardShortcut("3", modifiers: .command)
                 Button("软件商店") { state.selectedTab = .store }
                     .keyboardShortcut("4", modifiers: .command)
-                Button("文件管理") { state.selectedTab = .files }
+                Button("相册") { state.selectedTab = .album }
                     .keyboardShortcut("5", modifiers: .command)
-                Button("备份") { state.selectedTab = .backup }
+                Button("文件管理") { state.selectedTab = .files }
                     .keyboardShortcut("6", modifiers: .command)
+                Button("备份") { state.selectedTab = .backup }
+                    .keyboardShortcut("7", modifiers: .command)
             }
         }
     }

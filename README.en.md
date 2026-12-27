@@ -54,6 +54,7 @@ xattr -dr com.apple.quarantine /Applications/NS2Dock.app
 2. **Transfer & manage**:
    - Drag game packages into **Install** to inspect, sort, and push over USB or FTP.
    - Use **Store** to install or update homebrew with automatic pre-update rollback snapshots.
+   - Use **Album** with a USB-C cable plugged into the console's bottom port (**System Settings → Data Management → Manage Screenshots and Videos → Copy to a Computer via USB Connection**) to browse thumbnails, preview photos/videos, and batch-export to Mac.
    - Use **File Manager** to drag-and-drop SD card files or edit configs inline.
 3. **Keys (optional)**: Only needed for local encrypted package inspection or unpacking — pick your `prod.keys` directly inside Settings.
 
@@ -65,6 +66,7 @@ xattr -dr com.apple.quarantine /Applications/NS2Dock.app
 | **Unpack & Split** | Split multi-title packages by title with output verification; CLI also provides `split --fat32` for FAT32 volume slicing. |
 | **Games & Mods** | Browse installed titles and deploy or manage mods over FTP. |
 | **Homebrew Store** | Browse the homebrew catalog, sort by release date / name / size, preview install changes, protect user configs, capture pre-update rollback snapshots, and uninstall cleanly by manifest. |
+| **Album** | Connect directly to Switch 2's stock **Copy to a Computer via USB Connection** (`057e:2061`, with automatic macOS `ptpcamerad` reclaim); browse native thumbnails, filter by game or media type, view full-size screenshots and play `.mp4` clips with `AVKit`, and batch-export organized by game, date, or flat layout. |
 | **File Manager** | Browse the SD card over FTP, edit text files inline, and recursively upload or download directories while filtering macOS metadata junk. |
 | **Backups** | Create and restore configuration and data snapshots with per-file SHA-256 verification. |
 

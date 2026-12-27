@@ -1,6 +1,6 @@
 # ns2dock-core
 
-SwiftUI 使用 `Process` 启动 `Contents/Resources/ns2dock-core`。所有 28 个命令由 Rust 执行。应用包只使用 macOS 系统动态库，不携带密钥。参数、事件和 Swift 字段见[协议清单](PROTOCOL.md)。
+SwiftUI 使用 `Process` 启动 `Contents/Resources/ns2dock-core`。所有 32 个命令由 Rust 执行。应用包只使用 macOS 系统动态库，不携带密钥。参数、事件和 Swift 字段见[协议清单](PROTOCOL.md)。
 
 ## 构建
 
@@ -25,6 +25,7 @@ NS2Dock.app/Contents/Resources/ns2dock-core --help
 - **backup** 在原备份目录内原子发布快照。恢复先校验路径、长度和每个文件的 SHA-256，再连接 FTP。校验后的内容保存到匿名临时文件，需预留相应空间。恢复过程中逐文件检查远端大小。FTP 写入不具备全局事务，网络中断可能留下部分写入。
 - **store** 使用 reqwest 和 rustls 访问目录及发布资源。中文词条编译时嵌入并随应用复制。检查下载摘要、ZIP 路径、受保护配置和 Sphaira 菜单同步。覆盖前先完成回滚快照，每个包成功更新后保留最近三份。中断后可从备份页手动恢复，新增文件不在旧快照中。共享目录缺少安装记录时，卸载范围限于安装包列出的文件。
 - **push** 使用 nusb 通过 IOKit 枚举及收发 USB 数据，支持 MTP 目录、两种直接传输目标和 FTP 目录。按本体、补丁、DLC 排序。MTP 对事务编号、分片、确认应答和目标空间进行检查。
+- **album** 通过 nusb 直连 Switch 2 官方系统相册接口（`057e:2061`），支持在 macOS 被 `ptpcamerad` 占用时自动重连恢复；提供按游戏分类扫描、单会话流式原生缩略图拉取、原文件预览读取以及按游戏/日期/平铺批量导出。
 
 Bundle ID 沿用 `com.tiome.ns2romtool`，缓存及快照沿用 `~/Library/Caches/NS2RomTool` 和 `~/Library/Application Support/NS2RomTool/backups`，不迁移或重置既有数据。
 

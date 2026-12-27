@@ -182,3 +182,72 @@ fn errors_and_cleanup() -> Result<()> {
     assert!(Session::open(Mock::default()).is_err());
     Ok(())
 }
+
+#[test]
+fn album_mtp_read_thumb_delete_and_resolve() -> Result<()> {
+    let mut link = Mock::default();
+    link.ok(0); // OpenSession
+
+    // StorageInfo with read-only access_cap = 1
+    link.data(STORAGE_IDS, 1, &words(&[1, 0x10001]));
+    let mut sdesc = vec![0u8; 26];
+    sdesc[4..6].copy_from_slice(&1u16.to_le_bytes());
+    sdesc[14..22].copy_from_slice(&4096u64.to_le_bytes());
+    sdesc.extend(string("Album")?);
+    link.data(STORAGE_INFO, 2, &sdesc);
+
+    // resolve_path("/Zelda/shot.jpg")
+    link.data(HANDLES, 3, &words(&[1, 10]));
+    let mut folder_obj = vec![0u8; 52];
+    folder_obj[4..6].copy_from_slice(&FOLDER.to_le_bytes());
+    folder_obj.extend(string("Zelda")?);
+    link.data(OBJECT_INFO, 4, &folder_obj);
+
+    link.data(HANDLES, 5, &words(&[1, 20]));
+    let mut file_obj = vec![0u8; 52];
+    file_obj[4..6].copy_from_slice(&0x3801u16.to_le_bytes());
+    file_obj[8..12].copy_from_slice(&9u32.to_le_bytes());
+    file_obj[14..18].copy_from_slice(&4u32.to_le_bytes());
+    file_obj[26..30].copy_from_slice(&1920u32.to_le_bytes());
+    file_obj[30..34].copy_from_slice(&1080u32.to_le_bytes());
+    file_obj.extend(string("shot.jpg")?);
+    file_obj.extend(string("20261220T143012")?);
+    link.data(OBJECT_INFO, 6, &file_obj);
+
+    // get_thumb(20)
+    link.data(GET_THUMB, 7, b"JFIF");
+
+    // get_object(20)
+    link.data(GET_OBJECT, 8, b"123456789");
+
+    // CloseSession
+    link.ok(9);
+
+    let mut session = Session::open(link)?;
+    let storages = session.storages()?;
+    assert_eq!(storages.len(), 1);
+    assert!(!storages[0].deletable());
+
+    let (handle, info) = session
+        .resolve_path(0x10001, "/Zelda/shot.jpg")?
+        .context("resolved object missing")?;
+    assert_eq!(handle, 20);
+    assert_eq!(info.size, 9);
+    assert_eq!(info.width, 1920);
+    assert_eq!(info.height, 1080);
+    assert_eq!(info.thumb_size, 4);
+    assert_eq!(info.capture_date, "20261220T143012");
+
+    assert_eq!(session.get_thumb(20)?.as_deref(), Some(b"JFIF".as_slice()));
+
+    let mut out = Vec::new();
+    let mut last_done = 0;
+    let n = session.get_object(20, 9, &mut out, |d| {
+        last_done = d;
+        Ok(())
+    })?;
+    assert_eq!(n, 9);
+    assert_eq!(last_done, 9);
+    assert_eq!(out, b"123456789");
+    Ok(())
+}

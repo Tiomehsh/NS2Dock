@@ -37,7 +37,7 @@ fn standalone_and_swift_command_contract() {
         .filter(|name| name != "help")
         .collect();
     assert_eq!(available, frontend);
-    assert_eq!(frontend.len(), 28);
+    assert_eq!(frontend.len(), 32);
     let documented: BTreeSet<_> = include_str!("../PROTOCOL.md")
         .lines()
         .filter(|line| line.contains("| JSON |") || line.contains("| NDJSON |"))
@@ -255,5 +255,24 @@ fn mod_push_order_and_limits() {
         .error(&["push", "--storage", "ftp_nsp", &games[0], "big.nsz"])
         .contains("FAT32"));
     assert_eq!(sd.log(), before);
+    h.decode(None);
+}
+
+#[test]
+fn album_usb_argument_guards() {
+    let h = Harness::new();
+    h.raw(&["album-thumbs", "--cache-dir", "c"], 2);
+    h.raw(
+        &[
+            "album-export",
+            "--out-dir",
+            "out",
+            "--organize",
+            "bad",
+            "id",
+        ],
+        2,
+    );
+    h.error(&["album-fetch", "invalid-id", "out.jpg"]);
     h.decode(None);
 }

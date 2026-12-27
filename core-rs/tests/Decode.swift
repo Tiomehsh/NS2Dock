@@ -51,6 +51,8 @@ struct Decode {
                 }
             case _ where obj["freed_bytes"] != nil:
                 _ = try decoder.decode(StoreCacheClearResponse.self, from: line)
+            case _ where obj["mode_label"] != nil:
+                _ = try decoder.decode(AlbumListResponse.self, from: line)
             case _ where obj["items"] != nil:
                 inspected += try decoder.decode(InspectResponse.self, from: line).items
             case _ where obj["new_name"] != nil:

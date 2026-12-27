@@ -1,4 +1,6 @@
 import AppKit
+import AVFoundation
+import CryptoKit
 import Foundation
 import SwiftUI
 
@@ -24,6 +26,7 @@ final class AppState: ObservableObject {
     @Published var deviceStatus: DeviceStatusResponse?
     @Published var isCheckingDevice = false
     @Published var usbMtpReadyLive = false
+    @Published var usbAlbumReadyLive = false
     @Published var ftpReadyLive = false
 
     private var usbMonitorTask: Task<Void, Never>?
@@ -76,7 +79,33 @@ final class AppState: ObservableObject {
     @Published var pendingStorePreview: StorePreviewResult?
     @Published var overwriteConfigsOnInstall = false
 
-    // Tab 5: File Manager
+    // Tab 5: Album (USB Photos & Videos)
+    @Published var albumActiveSource = ""
+    @Published var albumModeLabel = ""
+    @Published var albumStorageLabel = ""
+    @Published var albumWritable = false
+    @Published var albumItems: [AlbumItem] = []
+    @Published var albumGames: [String] = []
+    @Published var albumMediaFilter: AlbumMediaFilter = .all
+    @Published var albumGameFilter = ""
+    @Published var albumSearchText = ""
+    @Published var albumSelectedIds: Set<String> = []
+    @Published var albumThumbPaths: [String: String] = [:]
+    @Published var albumLoadedOnce = false
+    @Published var isLoadingAlbum = false
+    @Published var isSyncingAlbumThumbs = false
+    @Published var isAlbumBusy = false
+    @Published var albumProgress: Double = 0
+    @Published var albumStatusText = ""
+    @Published var albumErrorText: String?
+    @Published var albumOrganizeMode: AlbumOrganizeMode = .game
+    @Published var albumPreviewItem: AlbumItem?
+    @Published var albumPreviewLocalURL: URL?
+    @Published var isLoadingAlbumPreview = false
+    @Published var albumPreviewProgress: Double = 0
+    @Published var albumPreviewStatusText = ""
+
+    // Tab 6: File Manager
     @Published var fsCurrentPath: String = "/"
     @Published var fsEntries: [FileEntry] = []
     @Published var fsFilterText: String = ""
@@ -104,6 +133,8 @@ final class AppState: ObservableObject {
     @Published var toastMessage: String?
 
     private let runner = EngineRunner()
+    private let albumThumbRunner = EngineRunner()
+    private var albumThumbTask: Task<Void, Never>?
 
     func bootstrap() {
         startUsbMonitor()
@@ -115,7 +146,7 @@ final class AppState: ObservableObject {
 
     func onAppBecameActive() {
         if Date().timeIntervalSince(lastAutoFtpCheck) < 2.5 { return }
-        if isPushing || isUploadingMod || storeBusyPkg != nil || isLoadingOverview || isLoadingStore || isFsTransferring || isLoadingFs { return }
+        if isPushing || isUploadingMod || storeBusyPkg != nil || isLoadingOverview || isLoadingStore || isFsTransferring || isLoadingFs || isAlbumBusy || isLoadingAlbum || isLoadingAlbumPreview { return }
         lastAutoFtpCheck = Date()
         Task {
             let wasFtp = ftpReadyLive
@@ -133,6 +164,9 @@ final class AppState: ObservableObject {
     }
 
     func onTabChanged(to tab: SidebarTab) {
+        if tab != .album {
+            albumThumbRunner.cancelActive()
+        }
         if (tab == .gamesMod || tab == .store || tab == .files || tab == .backup) && Date().timeIntervalSince(lastAutoFtpCheck) >= 2.0 {
             lastAutoFtpCheck = Date()
             Task {
@@ -147,6 +181,8 @@ final class AppState: ObservableObject {
                     loadBackups()
                 }
             }
+        } else if tab == .album && usbAlbumReadyLive && !albumLoadedOnce && !isLoadingAlbum {
+            loadAlbum()
         } else if tab == .files && ftpReadyLive && !fsLoadedOnce && !isLoadingFs {
             loadFsDirectory(fsCurrentPath)
         } else if tab == .backup {
@@ -160,7 +196,7 @@ final class AppState: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard let self, !Task.isCancelled else { break }
-                if self.isPushing || self.isCheckingDevice { continue }
+                if self.isPushing || self.isCheckingDevice || self.isLoadingAlbum || self.isAlbumBusy || self.isLoadingAlbumPreview || self.isSyncingAlbumThumbs { continue }
                 if let res = try? await self.runner.runJSON(
                     UsbProbeResponse.self,
                     args: ["usb-probe"],
@@ -170,6 +206,14 @@ final class AppState: ObservableObject {
                 ) {
                     if self.usbMtpReadyLive != res.usbMtpReady {
                         self.usbMtpReadyLive = res.usbMtpReady
+                    }
+                    let albumReady = res.usbAlbumReady ?? false
+                    let wasAlbum = self.usbAlbumReadyLive
+                    if wasAlbum != albumReady {
+                        self.usbAlbumReadyLive = albumReady
+                        if !wasAlbum && albumReady && self.selectedTab == .album && !self.isLoadingAlbum && !self.isAlbumBusy {
+                            self.loadAlbum()
+                        }
                     }
                 }
             }
@@ -273,6 +317,7 @@ final class AppState: ObservableObject {
             )
             deviceStatus = res
             usbMtpReadyLive = res.usbMtpReady
+            usbAlbumReadyLive = res.usbAlbumReady ?? false
             ftpReadyLive = res.ftpReady
         } catch {
             alertMessage = error.localizedDescription
@@ -412,6 +457,7 @@ final class AppState: ObservableObject {
         let paths = romQueue.map { $0.path }
         guard !paths.isEmpty else { return }
         Task {
+            await stopAlbumThumbSync()
             isPushing = true
             pushProgress = 0
             pushStatusText = "正在连接主机…"
@@ -1182,6 +1228,340 @@ final class AppState: ObservableObject {
                 alertMessage = error.localizedDescription
             }
         }
+    }
+
+    // MARK: - Tab 5: Album (Photos & Videos)
+    private var albumCacheRoot: URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("com.tiome.ns2romtool/album", isDirectory: true)
+    }
+
+    private var albumThumbsDir: URL {
+        albumCacheRoot.appendingPathComponent("thumbs", isDirectory: true)
+    }
+
+    private var albumPreviewDir: URL {
+        albumCacheRoot.appendingPathComponent("preview", isDirectory: true)
+    }
+
+    var filteredAlbumItems: [AlbumItem] {
+        let q = albumSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return albumItems.filter { item in
+            switch albumMediaFilter {
+            case .all: break
+            case .photo: if item.isVideo { return false }
+            case .video: if !item.isVideo { return false }
+            }
+            if !albumGameFilter.isEmpty && item.gameName != albumGameFilter {
+                return false
+            }
+            if !q.isEmpty {
+                let matched = item.name.lowercased().contains(q)
+                    || item.gameName.lowercased().contains(q)
+                    || item.date.lowercased().contains(q)
+                    || item.path.lowercased().contains(q)
+                if !matched { return false }
+            }
+            return true
+        }
+    }
+
+    var albumPhotoCount: Int {
+        albumItems.filter { !$0.isVideo }.count
+    }
+
+    var albumVideoCount: Int {
+        albumItems.filter { $0.isVideo }.count
+    }
+
+    var albumSelectedItems: [AlbumItem] {
+        albumItems.filter { albumSelectedIds.contains($0.id) }
+    }
+
+    private func stableCacheKey(_ raw: String) -> String {
+        let digest = SHA256.hash(data: Data(raw.utf8))
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        return String(hex.prefix(24))
+    }
+
+    private func previewCacheURL(for item: AlbumItem) -> URL {
+        let ext = (item.name as NSString).pathExtension.lowercased()
+        let safeExt = ext.isEmpty ? (item.isVideo ? "mp4" : "jpg") : ext
+        return albumPreviewDir.appendingPathComponent("\(stableCacheKey("\(item.id)|\(item.size)")).\(safeExt)")
+    }
+
+    private func existingThumbPath(for item: AlbumItem) -> String? {
+        let key = stableCacheKey(item.id)
+        let ext = (item.name as NSString).pathExtension.lowercased()
+        var candidates = ["jpg"]
+        if !ext.isEmpty && ext != "jpg" { candidates.append(ext) }
+        for e in candidates {
+            let p = albumThumbsDir.appendingPathComponent("\(key).\(e)").path
+            if let attrs = try? FileManager.default.attributesOfItem(atPath: p),
+               let size = attrs[.size] as? NSNumber,
+               size.int64Value > 0 {
+                return p
+            }
+        }
+        return nil
+    }
+
+    func stopAlbumThumbSync() async {
+        albumThumbRunner.cancelActive()
+        if let task = albumThumbTask {
+            task.cancel()
+            await task.value
+            albumThumbTask = nil
+        }
+        isSyncingAlbumThumbs = false
+    }
+
+    func loadAlbum() {
+        Task {
+            await stopAlbumThumbSync()
+            isLoadingAlbum = true
+            albumErrorText = nil
+            defer { isLoadingAlbum = false }
+            do {
+                let res = try await runner.runJSON(
+                    AlbumListResponse.self,
+                    args: ["album-list"],
+                    switchIP: switchIP,
+                    ftpPort: ftpPort,
+                    keysPath: keysPath
+                )
+                albumActiveSource = res.source
+                albumModeLabel = res.modeLabel
+                albumStorageLabel = res.storageLabel
+                albumWritable = res.writable
+                albumItems = res.items
+                albumGames = res.games
+                albumLoadedOnce = true
+                albumSelectedIds = albumSelectedIds.intersection(Set(res.items.map(\.id)))
+                if !albumGameFilter.isEmpty && !res.games.contains(albumGameFilter) {
+                    albumGameFilter = ""
+                }
+                var cachedMap: [String: String] = [:]
+                for item in res.items {
+                    if let p = existingThumbPath(for: item) {
+                        cachedMap[item.id] = p
+                    }
+                }
+                albumThumbPaths = cachedMap
+                startAlbumThumbSync(items: res.items)
+            } catch {
+                albumErrorText = error.localizedDescription
+                albumItems = []
+                albumGames = []
+                albumActiveSource = ""
+                albumModeLabel = ""
+                albumStorageLabel = ""
+                albumWritable = false
+            }
+        }
+    }
+
+    private func startAlbumThumbSync(items: [AlbumItem]) {
+        let missing = items.filter { item in
+            if albumThumbPaths[item.id] != nil { return false }
+            return item.hasThumb || !item.isVideo
+        }
+        guard !missing.isEmpty else { return }
+
+        let ids = Array(missing.prefix(240).map(\.id))
+        let cacheDir = albumThumbsDir.path
+        try? FileManager.default.createDirectory(at: albumThumbsDir, withIntermediateDirectories: true)
+
+        albumThumbTask = Task { [weak self] in
+            guard let self else { return }
+            self.isSyncingAlbumThumbs = true
+            defer { self.isSyncingAlbumThumbs = false }
+            _ = try? await self.albumThumbRunner.runStream(
+                args: ["album-thumbs", "--cache-dir", cacheDir] + ids,
+                switchIP: self.switchIP,
+                ftpPort: self.ftpPort,
+                keysPath: self.keysPath
+            ) { [weak weakSelf = self] evt in
+                guard evt.event == "progress",
+                      let itemId = evt.file,
+                      let localPath = evt.localPath else { return }
+                Task { @MainActor in
+                    weakSelf?.albumThumbPaths[itemId] = localPath
+                }
+            }
+        }
+    }
+
+    func toggleAlbumSelection(_ id: String) {
+        if albumSelectedIds.contains(id) {
+            albumSelectedIds.remove(id)
+        } else {
+            albumSelectedIds.insert(id)
+        }
+    }
+
+    func selectAllFilteredAlbum() {
+        albumSelectedIds = Set(filteredAlbumItems.map(\.id))
+    }
+
+    func clearAlbumSelection() {
+        albumSelectedIds.removeAll()
+    }
+
+    func openAlbumPreview(_ item: AlbumItem) {
+        albumPreviewItem = item
+        albumPreviewLocalURL = nil
+        albumPreviewProgress = 0
+        albumPreviewStatusText = "正在加载…"
+
+        let dest = previewCacheURL(for: item)
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: dest.path),
+           let size = attrs[.size] as? NSNumber,
+           size.int64Value > 0 {
+            albumPreviewLocalURL = dest
+            isLoadingAlbumPreview = false
+            albumPreviewStatusText = ""
+            if item.isVideo && albumThumbPaths[item.id] == nil {
+                generateVideoThumbIfNeeded(for: item, videoURL: dest)
+            }
+            return
+        }
+
+        Task {
+            await stopAlbumThumbSync()
+            isLoadingAlbumPreview = true
+            defer { isLoadingAlbumPreview = false }
+            try? FileManager.default.createDirectory(at: albumPreviewDir, withIntermediateDirectories: true)
+            do {
+                _ = try await runner.runStream(
+                    args: ["album-fetch", item.id, dest.path],
+                    switchIP: switchIP,
+                    ftpPort: ftpPort,
+                    keysPath: keysPath
+                ) { [weak weakSelf = self] evt in
+                    Task { @MainActor in
+                        guard let self = weakSelf else { return }
+                        if evt.event == "progress" {
+                            self.albumPreviewProgress = min(max((evt.pct ?? 0) / 100.0, 0), 1)
+                            let spd = evt.speedMibs ?? 0
+                            self.albumPreviewStatusText = String(format: "正在传输 %.0f%%（%.1f MiB/s）", evt.pct ?? 0, spd)
+                        }
+                    }
+                }
+                if albumPreviewItem?.id == item.id {
+                    albumPreviewLocalURL = dest
+                    albumPreviewStatusText = ""
+                }
+                if item.isVideo {
+                    generateVideoThumbIfNeeded(for: item, videoURL: dest)
+                } else if albumThumbPaths[item.id] == nil {
+                    albumThumbPaths[item.id] = dest.path
+                }
+            } catch {
+                if albumPreviewItem?.id == item.id {
+                    albumPreviewStatusText = ""
+                    alertMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func closeAlbumPreview() {
+        if isLoadingAlbumPreview {
+            runner.cancelActive()
+        }
+        albumPreviewItem = nil
+        albumPreviewLocalURL = nil
+        albumPreviewProgress = 0
+        albumPreviewStatusText = ""
+    }
+
+    func stepAlbumPreview(delta: Int) {
+        guard let current = albumPreviewItem else { return }
+        let list = filteredAlbumItems
+        guard let idx = list.firstIndex(where: { $0.id == current.id }) else { return }
+        let next = idx + delta
+        guard next >= 0 && next < list.count else { return }
+        openAlbumPreview(list[next])
+    }
+
+    private func generateVideoThumbIfNeeded(for item: AlbumItem, videoURL: URL) {
+        let thumbDest = albumThumbsDir.appendingPathComponent("\(stableCacheKey(item.id)).jpg")
+        if FileManager.default.fileExists(atPath: thumbDest.path) {
+            albumThumbPaths[item.id] = thumbDest.path
+            return
+        }
+        let itemId = item.id
+        Task.detached(priority: .utility) {
+            let asset = AVURLAsset(url: videoURL)
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 640, height: 360)
+            guard let cgImg = try? await generator.image(at: .zero).image else { return }
+            let rep = NSBitmapImageRep(cgImage: cgImg)
+            guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.82]) else { return }
+            try? FileManager.default.createDirectory(at: thumbDest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? jpeg.write(to: thumbDest, options: .atomic)
+            await MainActor.run { [weak self] in
+                self?.albumThumbPaths[itemId] = thumbDest.path
+            }
+        }
+    }
+
+    func exportAlbumItems(_ items: [AlbumItem], organize: AlbumOrganizeMode? = nil) {
+        guard !items.isEmpty else { return }
+        guard let outDir = pickDirectory(prompt: "导出到此文件夹") else { return }
+        let mode = organize ?? albumOrganizeMode
+        let ids = items.map(\.id)
+
+        Task {
+            await stopAlbumThumbSync()
+            isAlbumBusy = true
+            albumProgress = 0
+            albumStatusText = "准备导出 \(ids.count) 项…"
+            defer {
+                isAlbumBusy = false
+                albumProgress = 0
+                albumStatusText = ""
+            }
+            do {
+                let last = try await runner.runStream(
+                    args: ["album-export", "--out-dir", outDir.path, "--organize", mode.rawValue] + ids,
+                    switchIP: switchIP,
+                    ftpPort: ftpPort,
+                    keysPath: keysPath
+                ) { [weak weakSelf = self] evt in
+                    Task { @MainActor in
+                        guard let self = weakSelf else { return }
+                        if evt.event == "progress" {
+                            self.albumProgress = min(max((evt.pct ?? 0) / 100.0, 0), 1)
+                            let spd = evt.speedMibs ?? 0
+                            self.albumStatusText = String(
+                                format: "导出 [%d/%d] %@ — %.1f%%（%.1f MiB/s）",
+                                evt.index ?? 0,
+                                evt.totalFiles ?? ids.count,
+                                evt.file ?? "",
+                                evt.pct ?? 0,
+                                spd
+                            )
+                        }
+                    }
+                }
+                let count = last?.downloaded ?? ids.count
+                let total = formatBytes(last?.totalBytes ?? 0)
+                showToast("已导出 \(count) 项（\(total)）")
+                NSWorkspace.shared.open(outDir)
+            } catch {
+                alertMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func clearAlbumCache() {
+        try? FileManager.default.removeItem(at: albumCacheRoot)
+        albumThumbPaths.removeAll()
+        showToast("已清理本地相册缓存")
     }
 
     // MARK: - File Pickers

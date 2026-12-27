@@ -299,6 +299,8 @@ struct ContentView: View {
                         GamesModView()
                     case .store:
                         StoreView()
+                    case .album:
+                        AlbumView()
                     case .files:
                         FileManagerView()
                     case .backup:
@@ -448,7 +450,7 @@ struct SidebarView: View {
 
             HStack(spacing: 8) {
                 HStack(spacing: 10) {
-                    SidebarConnDot(label: "USB", active: state.usbMtpReadyLive, activeColor: theme.ok)
+                    SidebarConnDot(label: "USB", active: state.usbMtpReadyLive || state.usbAlbumReadyLive, activeColor: theme.ok)
                     SidebarConnDot(label: "FTP", active: state.ftpReadyLive, activeColor: theme.info)
                 }
                 Spacer(minLength: 4)

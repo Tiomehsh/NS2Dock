@@ -1,6 +1,6 @@
 # ns2dock-core 命令行协议
 
-参数见 [cli.rs](src/cli.rs)，命令分发见 [main.rs](src/main.rs)。[AppState.swift](../app/Sources/AppState.swift) 通过 [EngineRunner.swift](../app/Sources/EngineRunner.swift) 调用以下 28 个命令。响应由 [Models.swift](../app/Sources/Models.swift) 解码。构建与回归方法见 [README](README.md)。
+参数见 [cli.rs](src/cli.rs)，命令分发见 [main.rs](src/main.rs)。[AppState.swift](../app/Sources/AppState.swift) 通过 [EngineRunner.swift](../app/Sources/EngineRunner.swift) 调用以下 32 个命令。响应由 [Models.swift](../app/Sources/Models.swift) 解码。构建与回归方法见 [README](README.md)。
 
 `ns2dock-core [--ip HOST] [--port PORT] [--keys FILE] COMMAND ...`。默认依次取 NS2_SWITCH_IP 或空串、5000、用户目录 .switch/prod.keys 或程序同目录 prod.keys。显式存在的 keys 文件优先。Swift 会明确传入空 IP。
 
@@ -40,6 +40,10 @@
 | `backup-config` | NDJSON | StreamEvent | 1116 |
 | `backup-restore backup_id` | NDJSON | StreamEvent | 1147 |
 | `backup-delete backup_id` | JSON | StreamEvent | 1174 |
+| `album-list` | JSON | AlbumListResponse | 1210 |
+| `album-thumbs --cache-dir dir ids+` | NDJSON | StreamEvent | 1245 |
+| `album-fetch id local_dest` | NDJSON | StreamEvent | 1310 |
+| `album-export --out-dir dir [--organize flat/game/date] ids+` | NDJSON | StreamEvent | 1365 |
 
 push 默认 nand。fs-list 默认 /。fs-write-text 的 local_file 是临时文件路径。fs-download --dir 的目标为父目录。split 默认按内容拆包。Rust 额外提供 CLI 参数 `split path out_dir --fat32`，与 `--restore-cart-dist` 互斥，每卷最多 4294901760 字节，事件格式与拆包相同，类型为 Part。写入 FAT32 文件时单文件上限为 4294967295 字节。
 
@@ -48,8 +52,8 @@ push 默认 nand。fs-list 默认 /。fs-write-text 的 local_file 是临时文�
 问号表示可缺失。嵌套结构同名引用，字段采用 CodingKeys 线名。
 
 - **UsbDeviceInfo**  `vid: String`, `pid: String`, `mode: String`
-- **UsbProbeResponse**  `ok: Bool`, `usb_devices: [UsbDeviceInfo]`, `usb_mtp_ready: Bool`
-- **DeviceStatusResponse**  `ok: Bool`, `keys_found: Bool`, `keys_path: String`, `usb_devices: [UsbDeviceInfo]`, `usb_mtp_ready: Bool`, `ftp_ip: String`, `ftp_port: Int`, `ftp_ready: Bool`
+- **UsbProbeResponse**  `ok: Bool`, `usb_devices: [UsbDeviceInfo]`, `usb_mtp_ready: Bool`, `usb_album_ready: Bool?`
+- **DeviceStatusResponse**  `ok: Bool`, `keys_found: Bool`, `keys_path: String`, `usb_devices: [UsbDeviceInfo]`, `usb_mtp_ready: Bool`, `usb_album_ready: Bool?`, `ftp_ip: String`, `ftp_port: Int`, `ftp_ready: Bool`
 - **RomTitleEntry**  `title_id: String`, `type: String`, `version: Int`, `ncas: [String]`
 - **RestorePlan**  `cur_dist: Int`, `orig_dist: Int`, `cur_kg: Int`, `orig_kg: Int`, `summary: String`
 - **RomInspectItem**  `path: String`, `filename: String`, `size: Int64`, `format: String`, `game_name: String`, `display_version: String?`, `primary_title_id: String`, `primary_version: Int`, `primary_kind: String`, `has_ticket: Bool?`, `has_cart_dist: Bool?`, `rsa_status: String?`, `restore_plan: RestorePlan?`, `can_normalize: Bool?`, `status: String`, `verdict: String`, `issues: [String]`, `warnings: [String]`, `titles: [RomTitleEntry]`, `recommended_name: String`, `push_rank: Int?`
@@ -69,6 +73,8 @@ push 默认 nand。fs-list 默认 /。fs-write-text 的 local_file 是临时文�
 - **FsReadTextResponse**  `ok: Bool`, `path: String`, `size: Int64`, `text: String`
 - **BackupSnapshot**  `id: String`, `kind: String`, `title: String`, `pkg_name: String`, `version: String`, `created_at: String`, `created_ts: Int64`, `file_count: Int`, `total_bytes: Int64`, `paths: [String]`
 - **BackupListResponse**  `ok: Bool`, `backup_root: String`, `configs: [BackupSnapshot]`, `rollbacks: [BackupSnapshot]`
+- **AlbumItem**  `id: String`, `source: String`, `name: String`, `path: String`, `media_type: String`, `size: Int64`, `game_name: String`, `game_id: String`, `date: String`, `captured_at: String`, `timestamp: Int64`, `width: Int`, `height: Int`, `has_thumb: Bool`, `deletable: Bool`, `storage_label: String`
+- **AlbumListResponse**  `ok: Bool`, `source: String`, `mode_label: String`, `storage_label: String`, `writable: Bool`, `games: [String]`, `items: [AlbumItem]`
 - **StreamEvent**  `event: String?`, `ok: Bool?`, `error: String?`, `file: String?`, `name: String?`, `step: String?`, `target: String?`, `index: Int?`, `total: Int?`, `total_files: Int?`, `size: Int64?`, `pct: Double?`, `speed_mibs: Double?`, `avg_mibs: Double?`, `elapsed: Double?`, `uploaded: Int?`, `downloaded: Int?`, `local_path: String?`, `version: String?`, `outputs: [SplitOutputItem]?`, `title: String?`, `files: [StorePreviewFile]?` 或 `[String]?`、`rollback_id: String?`、`protected_skipped: Int?`, `add_count: Int?`, `replace_count: Int?`, `protect_count: Int?`, `total_bytes: Int64?`, `written: Int?`
 
 ## 流式事件
@@ -110,6 +116,13 @@ push 默认 nand。fs-list 默认 /。fs-write-text 的 local_file 是临时文�
 | `backup-config` | `done` | `ok, id, written, total_bytes` |
 | `backup-restore` | `progress` | `step, pct` |
 | `backup-restore` | `done` | `ok, id, written, total_bytes` |
+| `album-thumbs` | `progress` | `index, total_files, pct, file, local_path` |
+| `album-thumbs` | `done` | `ok, downloaded, total_files` |
+| `album-fetch` | `progress` | `file, pct, speed_mibs` |
+| `album-fetch` | `done` | `ok, downloaded, local_path, total_bytes` |
+| `album-export` | `start` | `total_files, total_bytes` |
+| `album-export` | `progress` | `index, total_files, file, pct, speed_mibs` |
+| `album-export` | `done` | `ok, downloaded, local_path, total_bytes` |
 
 ## 响应扩展字段
 

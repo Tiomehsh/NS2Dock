@@ -1,5 +1,5 @@
-mod mtp;
-mod usb;
+pub(crate) mod mtp;
+pub(crate) mod usb;
 
 use crate::{cli::Cli, emit, ftp, rom::Inspector};
 use anyhow::{ensure, Context, Result};

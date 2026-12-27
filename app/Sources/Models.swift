@@ -5,6 +5,7 @@ enum SidebarTab: String, CaseIterable, Identifiable {
     case split = "拆包"
     case gamesMod = "游戏与 Mod"
     case store = "软件商店"
+    case album = "相册"
     case files = "文件管理"
     case backup = "备份"
 
@@ -16,8 +17,41 @@ enum SidebarTab: String, CaseIterable, Identifiable {
         case .split: return "square.split.2x2"
         case .gamesMod: return "gamecontroller"
         case .store: return "bag"
+        case .album: return "photo.on.rectangle.angled"
         case .files: return "folder"
         case .backup: return "archivebox"
+        }
+    }
+}
+
+enum AlbumMediaFilter: String, CaseIterable, Identifiable {
+    case all = "all"
+    case photo = "photo"
+    case video = "video"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return "全部"
+        case .photo: return "照片"
+        case .video: return "视频"
+        }
+    }
+}
+
+enum AlbumOrganizeMode: String, CaseIterable, Identifiable {
+    case date = "date"
+    case game = "game"
+    case flat = "flat"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .date: return "按日期"
+        case .game: return "按游戏"
+        case .flat: return "平铺"
         }
     }
 }
@@ -114,11 +148,13 @@ struct UsbProbeResponse: Codable {
     let ok: Bool
     let usbDevices: [UsbDeviceInfo]
     let usbMtpReady: Bool
+    let usbAlbumReady: Bool?
 
     enum CodingKeys: String, CodingKey {
         case ok
         case usbDevices = "usb_devices"
         case usbMtpReady = "usb_mtp_ready"
+        case usbAlbumReady = "usb_album_ready"
     }
 }
 
@@ -128,6 +164,7 @@ struct DeviceStatusResponse: Codable {
     let keysPath: String
     let usbDevices: [UsbDeviceInfo]
     let usbMtpReady: Bool
+    let usbAlbumReady: Bool?
     let ftpIp: String
     let ftpPort: Int
     let ftpReady: Bool
@@ -138,6 +175,7 @@ struct DeviceStatusResponse: Codable {
         case keysPath = "keys_path"
         case usbDevices = "usb_devices"
         case usbMtpReady = "usb_mtp_ready"
+        case usbAlbumReady = "usb_album_ready"
         case ftpIp = "ftp_ip"
         case ftpPort = "ftp_port"
         case ftpReady = "ftp_ready"
@@ -510,6 +548,64 @@ struct FsQuickJump: Identifiable, Hashable {
         FsQuickJump(title: "配置", path: "/config"),
         FsQuickJump(title: "待装包", path: "/switch/seedswap/nsp"),
     ]
+}
+
+struct AlbumItem: Codable, Identifiable, Hashable {
+    let id: String
+    let source: String
+    let name: String
+    let path: String
+    let mediaType: String
+    let size: Int64
+    let gameName: String
+    let gameId: String
+    let date: String
+    let capturedAt: String
+    let timestamp: Int64
+    let width: Int
+    let height: Int
+    let hasThumb: Bool
+    let deletable: Bool
+    let storageLabel: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, source, name, path, size, date, timestamp, width, height, deletable
+        case mediaType = "media_type"
+        case gameName = "game_name"
+        case gameId = "game_id"
+        case capturedAt = "captured_at"
+        case hasThumb = "has_thumb"
+        case storageLabel = "storage_label"
+    }
+
+    var isVideo: Bool { mediaType == "video" }
+
+    var resolutionText: String? {
+        guard width > 0 && height > 0 else { return nil }
+        return "\(width)×\(height)"
+    }
+
+    var displaySubtitle: String {
+        if !gameName.isEmpty { return gameName }
+        if !date.isEmpty { return date }
+        return storageLabel
+    }
+}
+
+struct AlbumListResponse: Codable {
+    let ok: Bool
+    let source: String
+    let modeLabel: String
+    let storageLabel: String
+    let writable: Bool
+    let games: [String]
+    let items: [AlbumItem]
+
+    enum CodingKeys: String, CodingKey {
+        case ok, source, writable, games, items
+        case modeLabel = "mode_label"
+        case storageLabel = "storage_label"
+    }
 }
 
 struct BackupSnapshot: Codable, Identifiable, Hashable {

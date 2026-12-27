@@ -84,10 +84,12 @@ swiftc \
   -file-prefix-map "${ROOT}=/src" \
   -target arm64-apple-macosx14.0 -sdk "${SDK}" \
   -framework SwiftUI -framework AppKit -framework UniformTypeIdentifiers \
+  -framework AVKit -framework AVFoundation -framework ImageIO \
   "${ROOT}/app/Sources/Models.swift" \
   "${ROOT}/app/Sources/EngineRunner.swift" \
   "${ROOT}/app/Sources/AppState.swift" \
   "${ROOT}/app/Sources/Views.swift" \
+  "${ROOT}/app/Sources/AlbumView.swift" \
   "${ROOT}/app/Sources/NS2DockApp.swift" \
   -o "${CONTENTS}/MacOS/${APP_NAME}"
 
