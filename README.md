@@ -29,7 +29,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| [NS2Dock-v1.1.0-macos-arm64.zip](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/NS2Dock-v1.1.0-macos-arm64.zip) | Apple Silicon Mac 完整应用包，双击解压后拖入「应用程序」即可 |
+| [NS2Dock-v1.1.1-macos-arm64.zip](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/NS2Dock-v1.1.1-macos-arm64.zip) | Apple Silicon Mac 完整应用包，双击解压后拖入「应用程序」即可 |
 | [SHA256SUMS.txt](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/SHA256SUMS.txt) | 发布包 SHA-256 校验文件 |
 
 ### 首次打开提示处理
