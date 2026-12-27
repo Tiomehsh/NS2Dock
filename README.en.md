@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Tiomehsh/NS2Dock/releases/latest"><img src="https://img.shields.io/github/v/release/Tiomehsh/NS2Dock?color=0A84FF" alt="Latest Release"></a>
   <img src="https://img.shields.io/badge/macOS-14.0%2B%20Apple%20Silicon-000000?logo=apple&logoColor=white" alt="macOS 14+ Apple Silicon">
   <img src="https://img.shields.io/badge/UI-SwiftUI-0A84FF?logo=swift&logoColor=white" alt="SwiftUI">
   <img src="https://img.shields.io/badge/Core-Rust%201.90%2B-DEA584?logo=rust&logoColor=white" alt="Rust">
@@ -21,6 +22,17 @@
 </p>
 
 ---
+
+## Download
+
+Grab the prebuilt bundle from the [latest release](https://github.com/Tiomehsh/NS2Dock/releases/latest) (no external runtime dependencies required):
+
+| File | Description |
+|---|---|
+| [NS2Dock-v1.0.0-macos-arm64.zip](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/NS2Dock-v1.0.0-macos-arm64.zip) | Prebuilt Apple Silicon app bundle — unzip and drag `NS2Dock.app` to `/Applications` |
+| [SHA256SUMS.txt](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/SHA256SUMS.txt) | SHA-256 checksums |
+
+> The bundle is ad hoc signed (not notarized). On first launch, right-click **NS2Dock.app → Open** if Gatekeeper prompts, or run `xattr -dr com.apple.quarantine /Applications/NS2Dock.app`.
 
 ## Features
 

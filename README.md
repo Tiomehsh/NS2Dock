@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Tiomehsh/NS2Dock/releases/latest"><img src="https://img.shields.io/github/v/release/Tiomehsh/NS2Dock?color=0A84FF" alt="Latest Release"></a>
   <img src="https://img.shields.io/badge/macOS-14.0%2B%20Apple%20Silicon-000000?logo=apple&logoColor=white" alt="macOS 14+ Apple Silicon">
   <img src="https://img.shields.io/badge/UI-SwiftUI-0A84FF?logo=swift&logoColor=white" alt="SwiftUI">
   <img src="https://img.shields.io/badge/Core-Rust%201.90%2B-DEA584?logo=rust&logoColor=white" alt="Rust">
@@ -21,6 +22,17 @@
 </p>
 
 ---
+
+## 下载与安装
+
+前往 [最新 Release](https://github.com/Tiomehsh/NS2Dock/releases/latest) 直接下载预编译应用包（无需配置任何运行环境）：
+
+| 文件 | 说明 |
+|---|---|
+| [NS2Dock-v1.0.0-macos-arm64.zip](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/NS2Dock-v1.0.0-macos-arm64.zip) | Apple Silicon Mac 完整应用包，解压后拖入 `/Applications` |
+| [SHA256SUMS.txt](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/SHA256SUMS.txt) | 发布包 SHA-256 校验文件 |
+
+> 应用采用本地 ad hoc 签名（未经过 Apple 公证）。首次打开如遇系统拦截，请在访达中右键点击 **NS2Dock.app → 打开**，或在终端执行 `xattr -dr com.apple.quarantine /Applications/NS2Dock.app`。
 
 ## 功能一览
 
