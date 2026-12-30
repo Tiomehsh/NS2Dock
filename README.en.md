@@ -29,7 +29,7 @@ Grab the prebuilt app bundle from the [latest release](https://github.com/Tiomeh
 
 | File | Description |
 |---|---|
-| [NS2Dock-v1.1.1-macos-arm64.zip](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/NS2Dock-v1.1.1-macos-arm64.zip) | Prebuilt Apple Silicon app — double-click to unzip and drag `NS2Dock.app` into **Applications** |
+| [NS2Dock-v1.1.2-macos-arm64.zip](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/NS2Dock-v1.1.2-macos-arm64.zip) | Prebuilt Apple Silicon app — double-click to unzip and drag `NS2Dock.app` into **Applications** |
 | [SHA256SUMS.txt](https://github.com/Tiomehsh/NS2Dock/releases/latest/download/SHA256SUMS.txt) | SHA-256 checksums |
 
 ### First-Launch Gatekeeper Prompt

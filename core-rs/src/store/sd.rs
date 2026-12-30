@@ -26,6 +26,46 @@ fn stem(p: &str) -> &str {
 fn compact(s: &str) -> String {
     s.chars().filter(char::is_ascii_alphanumeric).collect()
 }
+pub(super) fn plugin_subfolder(path: &str) -> Option<String> {
+    let rest = path
+        .strip_prefix("/kaihen/plugins/")
+        .or_else(|| path.strip_prefix("/KAIHEN/PLUGINS/"))?;
+    if rest.contains('/') || !rest.to_ascii_lowercase().ends_with(".nso") {
+        return None;
+    }
+    let name = &rest[..rest.len() - 4];
+    if name.is_empty() {
+        return None;
+    }
+    Some(format!("/kaihen/plugins/{name}/{rest}"))
+}
+
+pub(super) fn plugin_alt(path: &str) -> Option<String> {
+    if let Some(sub) = plugin_subfolder(path) {
+        return Some(sub);
+    }
+    let low = path.to_ascii_lowercase();
+    let rest = low.strip_prefix("/kaihen/plugins/")?;
+    let (dir, file) = rest.split_once('/')?;
+    if file.contains('/') || !file.ends_with(".nso") {
+        return None;
+    }
+    if &file[..file.len() - 4] == dir {
+        let orig_file = path.rsplit_once('/')?.1;
+        return Some(format!("/kaihen/plugins/{orig_file}"));
+    }
+    None
+}
+
+pub(super) fn is_kaihen_v1_or_newer(ver: &str) -> bool {
+    let major = version(ver)
+        .split('.')
+        .next()
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0);
+    (1..2000).contains(&major)
+}
+
 fn state(a: &str, b: &str) -> &'static str {
     if version(a) == version(b) {
         "up_to_date"
@@ -46,7 +86,7 @@ impl Card {
             for e in ftp::optional_list(&mut f, &dir)? {
                 let path = ftp::child(&dir, text(&e["name"]));
                 if e["is_dir"] == true {
-                    if dir == "/switch" {
+                    if dir == "/switch" || dir == "/kaihen/plugins" {
                         dirs.push(path);
                     }
                 } else {
@@ -92,19 +132,30 @@ impl Card {
             return if self.kaihen.is_empty() {
                 missing
             } else {
-                (
-                    "/kaihen/system.json",
-                    &self.kaihen,
-                    state(&self.kaihen, ver),
-                )
+                let st = if is_kaihen_v1_or_newer(&self.kaihen) && !is_kaihen_v1_or_newer(ver) {
+                    "up_to_date"
+                } else {
+                    state(&self.kaihen, ver)
+                };
+                ("/kaihen/system.json", &self.kaihen, st)
             };
         }
-        let find = |s: &str| self.files.iter().find(|f| f.lower == s.to_lowercase());
-        if receipt["files"]
+        let find = |s: &str| {
+            let low = s.to_lowercase();
+            let alt = plugin_alt(s).map(|p| p.to_lowercase());
+            self.files
+                .iter()
+                .find(|f| f.lower == low || alt.as_deref() == Some(f.lower.as_str()))
+        };
+        if let Some(matched) = receipt["files"]
             .as_array()
-            .is_some_and(|a| a.iter().any(|v| find(text(v)).is_some()))
+            .and_then(|a| a.iter().find_map(|v| find(text(v))))
         {
-            let path = fallback(text(&receipt["nro_files"][0]), text(&receipt["files"][0]));
+            let path = if !text(&receipt["nro_files"][0]).is_empty() {
+                text(&receipt["nro_files"][0])
+            } else {
+                matched.path.as_str()
+            };
             let old = text(&receipt["version"]);
             let sha = text(&p["sha256"]);
             if !sha.is_empty() && sha.eq_ignore_ascii_case(text(&receipt["sha256"]))
@@ -224,5 +275,53 @@ mod tests {
         assert_eq!(item["state"], "up_to_date");
         card.annotate(&mut item, &json!({"files":[path],"version":"v0"}));
         assert_eq!(item["state"], "update_available");
+    }
+
+    #[test]
+    fn kaihen_v1_plugin_subfolder_matching() {
+        let sub = "/kaihen/plugins/ftpd/ftpd.nso";
+        let card = Card {
+            files: vec![File {
+                path: sub.into(),
+                lower: sub.into(),
+                size: 82280,
+            }],
+            kaihen: "1.0.0".into(),
+            plugins: "ftpd: running".into(),
+            ..Default::default()
+        };
+        let mut item = json!({"name":"ftpd-plugin","asset":"kaihen-ftpd-plugin-v1.1.1.zip","version":"v1.1.1","target":"/kaihen/plugins"});
+        // Legacy flat receipt still matches migrated subfolder plugin and reports real path.
+        card.annotate(
+            &mut item,
+            &json!({"files":["/kaihen/plugins/ftpd.nso"],"version":"v1.1.1"}),
+        );
+        assert_eq!(item["installed"], true);
+        assert_eq!(item["sd_path"], sub);
+        assert_eq!(item["is_plugin"], true);
+        assert_eq!(item["plugin_running"], true);
+        assert_eq!(item["state"], "up_to_date");
+
+        // Also matches without receipt via subfolder scan.
+        let mut bare = json!({"name":"ftpd-plugin","asset":"kaihen-ftpd-plugin-v1.1.1.zip","version":"v1.1.1","target":"/kaihen/plugins"});
+        card.annotate(&mut bare, &json!(null));
+        assert_eq!(bare["installed"], true);
+        assert_eq!(bare["sd_path"], sub);
+        assert_eq!(bare["plugin_running"], true);
+
+        assert!(is_kaihen_v1_or_newer("1.0.0"));
+        assert!(!is_kaihen_v1_or_newer("20261201.1"));
+        let mut kh = json!({"name":"kaihen","version":"20261201.1","system":true});
+        card.annotate(&mut kh, &json!(null));
+        assert_eq!(kh["state"], "up_to_date");
+        assert_eq!(kh["installed_version"], "1.0.0");
+        assert_eq!(
+            plugin_alt("/kaihen/plugins/ftpd.nso").as_deref(),
+            Some("/kaihen/plugins/ftpd/ftpd.nso")
+        );
+        assert_eq!(
+            plugin_alt("/kaihen/plugins/ftpd/ftpd.nso").as_deref(),
+            Some("/kaihen/plugins/ftpd.nso")
+        );
     }
 }

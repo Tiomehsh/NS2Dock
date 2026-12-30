@@ -1,7 +1,9 @@
 use super::{
     cache, fallback, load,
     package::{progress, safe_path, Package},
-    save, text,
+    save,
+    sd::{is_kaihen_v1_or_newer, plugin_alt, plugin_subfolder},
+    text,
 };
 use crate::{backup, cli::Cli, ftp};
 use anyhow::{bail, ensure, Context, Result};
@@ -40,6 +42,29 @@ fn sync_hbmenu(f: &mut FtpStream) -> Result<bool> {
     Ok(regex::bytes::Regex::new(r"sphaira v[0-9]+\.[0-9]+")?.is_match(&data))
 }
 
+fn uses_plugin_subfolders(f: &mut FtpStream) -> bool {
+    if let Ok(data) = ftp::optional_read(f, "/kaihen/system.json", 1048576) {
+        if let Ok(v) = serde_json::from_slice::<Value>(&data) {
+            if is_kaihen_v1_or_newer(text(&v["version"])) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn remap_plugin_paths(f: Option<&mut FtpStream>, files: &mut [super::package::Payload]) {
+    let Some(f) = f else { return };
+    let v1 = uses_plugin_subfolders(f);
+    for item in files {
+        if let Some(sub) = plugin_subfolder(&item.path) {
+            if v1 || ftp::optional_size(f, &sub).ok().flatten().is_some() {
+                item.path = sub;
+            }
+        }
+    }
+}
+
 fn receipts(path: &Path) -> Result<Value> {
     if !path.try_exists()? {
         return Ok(json!({}));
@@ -63,7 +88,8 @@ pub fn preview(cli: &Cli, name: &str) -> Result<Value> {
         && ftp
             .as_mut()
             .is_some_and(|f| sync_hbmenu(f).unwrap_or(false));
-    let staged = pkg.stage(asset, sync)?;
+    let mut staged = pkg.stage(asset, sync)?;
+    remap_plugin_paths(ftp.as_mut(), &mut staged.files);
     progress("正在对比主机 SD 卡已有文件...", 85.0)?;
     let mut files = vec![];
     let (mut add, mut replace, mut protect, mut total) = (0, 0, 0, 0);
@@ -110,6 +136,7 @@ pub fn install(cli: &Cli, name: &str, overwrite: bool) -> Result<Value> {
     let mut f = ftp::connect(cli, 15)?;
     let sync = name == "sphaira" && sync_hbmenu(&mut f)?;
     let mut staged = pkg.stage(asset, sync)?;
+    remap_plugin_paths(Some(&mut f), &mut staged.files);
     let mut existing = vec![];
     let mut skip = HashSet::new();
     for item in &staged.files {
@@ -234,6 +261,12 @@ pub fn uninstall(cli: &Cli, name: &str, nro_only: bool) -> Result<Value> {
             continue;
         }
         if f.rm(rp).is_ok() {
+            deleted.push(rp);
+        } else if let Some(alt) = plugin_alt(rp).filter(|alt| f.rm(alt).is_ok()) {
+            // Also clean kaiHEN 1.0.0's auto-generated <plugin>.nsp alongside migrated .nso.
+            if let Some(nsp) = alt.strip_suffix(".nso").map(|s| format!("{s}.nsp")) {
+                let _ = f.rm(&nsp);
+            }
             deleted.push(rp);
         } else {
             failed.push(rp);
